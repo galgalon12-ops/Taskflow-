@@ -5,27 +5,25 @@ export function setupCloud(api, workspace) {
   const warning = document.querySelector('#cloud-warning');
   const signIn = document.querySelector('#cloud-sign-in');
   const signOut = document.querySelector('#cloud-sign-out');
-  const upload = document.querySelector('#cloud-upload');
-  const empty = document.querySelector('#cloud-empty');
   const retry = document.querySelector('#cloud-retry');
   const reload = document.querySelector('#cloud-reload');
   let session;
+  let account;
+  let enabled = false;
   let stopWatching;
 
   function display(message, error = false) {
     status.textContent = message;
+    workspace.status(message);
     warning.hidden = !error;
     warning.textContent = error ? message : '';
   }
 
   function buttons() {
-    const active = session?.active;
     signIn.hidden = Boolean(session);
     signOut.hidden = !session;
-    upload.hidden = empty.hidden = !session?.ready || active;
     retry.hidden = !session?.failure || session.failure === 'taskflow/conflict';
     reload.hidden = session?.failure !== 'taskflow/conflict';
-    button.textContent = active ? 'Cloud account' : 'Cloud sync';
   }
 
   function problem(state, error) {
@@ -49,14 +47,13 @@ export function setupCloud(api, workspace) {
       if (remote && !workspace.valid(remote.data)) throw new Error('Invalid cloud workspace');
       state.failure = undefined;
       state.ready = true;
-      if (remote && (!state.active || remote.revision !== state.revision || discardPending)) {
+      if (!state.active || (remote && remote.revision !== state.revision) || discardPending) {
         state.pending = undefined;
-        state.revision = remote.revision;
+        state.revision = remote?.revision ?? 0;
         state.active = true;
-        workspace.apply(remote.data);
+        workspace.apply(remote?.data ?? workspace.empty());
       }
-      display(state.active ? 'Signed in as ' + state.email + '. Changes sync across devices.' :
-        'Start an empty cloud board or copy the data from this browser.');
+      display('Signed in as ' + state.email + '. Changes sync across devices.');
       buttons();
     } catch (error) {
       problem(state, error);
@@ -94,14 +91,6 @@ export function setupCloud(api, workspace) {
     void flush(session);
   }
 
-  function start(data) {
-    if (!session?.ready || session.active) return;
-    session.active = true;
-    workspace.apply(data);
-    buttons();
-    queue(data);
-  }
-
   function watch(state) {
     stopWatching?.();
     stopWatching = api.watch(state.uid, revision => {
@@ -114,19 +103,29 @@ export function setupCloud(api, workspace) {
     if (session && !session.failure && (!session.ready || session.observed > session.revision)) void refresh(session);
   }
 
-  api.observeAccount(user => {
+  function openAccount() {
     stopWatching?.();
-    workspace.leave();
-    session = user ? { uid: user.uid, email: user.email || 'Google account', revision: 0, observed: 0 } : undefined;
+    stopWatching = undefined;
+    session = enabled && account ?
+      { uid: account.uid, email: account.email || 'Google account', revision: 0, observed: 0 } : undefined;
+    if (enabled) workspace.leave();
     buttons();
-    display(session ? 'Loading your cloud board…' : 'Sign in with Google to access the same tasks on each device.');
+    display(session ? 'Loading your cloud board…' : 'Open Cloud account to sign in with Google.');
     if (!session) return;
-    const state = session;
-    watch(state);
-    void refresh(state);
+    watch(session);
+    void refresh(session);
+  }
+
+  api.observeAccount(user => {
+    account = user;
+    if (enabled) openAccount();
   });
 
-  button.hidden = false;
+  function setEnabled(value) {
+    enabled = value;
+    openAccount();
+  }
+
   button.addEventListener('click', () => dialog.showModal());
   signIn.addEventListener('click', async () => {
     try {
@@ -147,8 +146,6 @@ export function setupCloud(api, workspace) {
       display('Could not sign out. Try again.');
     }
   });
-  upload.addEventListener('click', () => start(workspace.data()));
-  empty.addEventListener('click', () => start(workspace.empty()));
   retry.addEventListener('click', () => {
     if (!session) return;
     session.failure = undefined;
@@ -172,5 +169,5 @@ export function setupCloud(api, workspace) {
     event.returnValue = '';
   });
 
-  return { queue, refreshIfChanged };
+  return { queue, refreshIfChanged, setEnabled, hasUnsavedChanges: () => Boolean(session?.pending || session?.writing) };
 }

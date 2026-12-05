@@ -13,17 +13,24 @@
     <div class="wrap header-inner">
       <a class="brand" href="./" aria-label="Taskflow home"><span class="brand-mark" aria-hidden="true">✓</span> Taskflow</a>
       <div class="header-actions">
-        <button class="secondary" id="open-cloud" type="button" hidden>Cloud sync</button>
+        <div class="view-picker" id="storage-mode" role="group" aria-label="Storage mode">
+          <button type="button" data-storage-mode="cloud" aria-pressed="true">Cloud</button>
+          <button type="button" data-storage-mode="local" aria-pressed="false">Local</button>
+        </div>
+        <button class="secondary" id="open-cloud" type="button" hidden>Cloud account</button>
+        <div class="header-actions" id="workspace-actions" hidden>
         <button class="secondary" id="open-backup" type="button">Backup</button>
         <button class="secondary" type="button" id="import-google">Import Google Tasks</button>
         <input id="google-file" type="file" accept=".json,application/json" hidden>
         <button class="primary" type="button" id="new-task"><span aria-hidden="true">＋</span> New task</button>
+        </div>
       </div>
     </div>
   </header>
 
   <main class="wrap">
-    <section class="tasks" aria-labelledby="board-title">
+    <p id="workspace-gate" role="status">Connecting to Cloud…</p>
+    <section class="tasks" aria-labelledby="board-title" hidden>
       <div class="toolbar">
         <div class="task-heading">
           <h1 id="board-title">Tasks</h1>
@@ -62,14 +69,12 @@
 
   <dialog id="cloud-dialog" aria-labelledby="cloud-title">
     <form method="dialog">
-      <h2 id="cloud-title">Cloud sync</h2>
+      <h2 id="cloud-title">Cloud account</h2>
       <p id="cloud-status" role="status"></p>
       <div class="dialog-actions">
         <button class="secondary" value="close">Close</button>
         <button class="primary" id="cloud-sign-in" type="button">Sign in with Google</button>
         <button class="secondary" id="cloud-sign-out" type="button" hidden>Sign out</button>
-        <button class="secondary" id="cloud-empty" type="button" hidden>Start empty</button>
-        <button class="primary" id="cloud-upload" type="button" hidden>Copy browser data</button>
         <button class="primary" id="cloud-retry" type="button" hidden>Retry sync</button>
         <button class="secondary" id="cloud-reload" type="button" hidden>Load cloud version</button>
       </div>

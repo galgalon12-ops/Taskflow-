@@ -27,7 +27,10 @@ export async function connectFirebase(config) {
     import(sdkBase + 'firebase-firestore.js'),
   ]);
   const app = appSdk.initializeApp(config);
-  const auth = authSdk.getAuth(app);
+  const auth = authSdk.initializeAuth(app, {
+    persistence: authSdk.inMemoryPersistence,
+    popupRedirectResolver: authSdk.browserPopupRedirectResolver,
+  });
   const database = dbSdk.getFirestore(app);
   return {
     ...createFirestoreWorkspace(dbSdk, database),

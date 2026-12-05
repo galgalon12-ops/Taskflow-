@@ -53,24 +53,62 @@ const saveListButton = document.querySelector('#save-list');
 const editorDue = document.querySelector('#editor-due');
 const collapsedLists = new Set();
 const openTrashLists = new Set();
-let deletedLists = loadDeletedLists();
-let customLists = loadListMap(customListsKey, 'Custom lists could not be loaded in this browser.');
-let renamedLists = loadListMap(listNamesKey, 'Renamed lists could not be loaded in this browser.');
+let deletedLists = new Set();
+let customLists = new Map();
+let renamedLists = new Map();
 let editingList;
-let listOrder = loadListOrder();
+let listOrder = [];
 let listToDelete = null;
 let taskToMove = null;
 let movingIds = null;
-let tasks = restoreGoogleParents(loadTasks());
-let view = customLists.size || tasks.some(task => task.google) ? 'lists' : 'board';
+let tasks = [];
+let view = 'board';
 let editingId = null;
 let selection = null;
 let importing = false;
 let boardDrag = null;
 let dropMarker = null;
 let cloud;
-let localWorkspace;
-for (const key of listNames().keys()) collapsedLists.add(key);
+let mode = 'cloud';
+let cloudReady = false;
+let workspaceVersion = 0;
+const modePicker = document.querySelector('#storage-mode');
+const workspaceGate = document.querySelector('#workspace-gate');
+const taskSection = document.querySelector('.tasks');
+const workspaceActions = document.querySelector('#workspace-actions');
+
+function emptyWorkspace() {
+  return Object.fromEntries(backupKeys.map(key => [key, []]));
+}
+
+function readLocalWorkspace() {
+  return {
+    [storageKey]: loadTasks(),
+    [deletedListsKey]: [...loadDeletedLists()],
+    [customListsKey]: [...loadListMap(customListsKey, 'Custom lists could not be loaded in this browser.')],
+    [listOrderKey]: loadListOrder(),
+    [listNamesKey]: [...loadListMap(listNamesKey, 'Renamed lists could not be loaded in this browser.')],
+  };
+}
+
+modePicker.addEventListener('click', event => {
+  const next = event.target.closest('[data-storage-mode]')?.dataset.storageMode;
+  if (!next || importing) return;
+  if (next === mode) {
+    if (mode === 'cloud' && !cloudReady && cloud) document.querySelector('#cloud-dialog').showModal();
+    return;
+  }
+  if (mode === 'cloud' && cloud?.hasUnsavedChanges()) {
+    showNotice('Cloud changes are still unsaved. Finish syncing or download a backup and load the cloud version before switching.', false);
+    return;
+  }
+  showNotice('');
+  mode = next;
+  workspaceVersion += 1;
+  cloudReady = false;
+  cloud?.setEnabled(next === 'cloud');
+  applyWorkspace(next === 'local' ? readLocalWorkspace() : emptyWorkspace());
+});
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -155,11 +193,11 @@ function updateTasks(nextTasks, successMessage = '') {
 }
 
 function saveLocal(key, value) {
-  if (!localWorkspace) localStorage.setItem(key, JSON.stringify(value));
+  if (mode === 'local') localStorage.setItem(key, JSON.stringify(value));
 }
 
 function saveCloud() {
-  if (localWorkspace) cloud?.queue(workspaceData());
+  if (mode === 'cloud' && cloudReady) cloud?.queue(workspaceData());
 }
 
 function originalListKey(task) {
@@ -213,8 +251,20 @@ function restoreGoogleParents(savedTasks) {
 }
 
 function render() {
+  const ready = mode === 'local' || cloudReady;
+  taskSection.hidden = workspaceActions.hidden = !ready;
+  workspaceGate.hidden = ready;
+  document.querySelector('#open-cloud').hidden = mode !== 'cloud' || !cloud;
+  for (const button of modePicker.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.storageMode === mode));
+    button.disabled = importing;
+  }
   cloud?.refreshIfChanged();
   if (taskContext.matches(':popover-open')) taskContext.hidePopover();
+  if (!ready) {
+    board.replaceChildren();
+    return;
+  }
   const names = listNames();
   const boardTasks = tasks.filter(task => !deletedLists.has(listKey(task)));
   const activeTasks = boardTasks.filter(task => !task.deleted);
@@ -881,16 +931,14 @@ function revealImportedTasks(imported) {
 }
 
 function importSaveStatus() {
-  if (localWorkspace) return ' Check Cloud account for save status.';
-  if (cloud) return ' Saved in this browser. Use Cloud sync to move it to your account.';
-  return '';
+  return mode === 'cloud' ? ' Check Cloud account for save status.' : ' Saved in Local mode on this browser.';
 }
 
 importButton.addEventListener('click', () => googleFile.click());
 googleFile.addEventListener('change', async () => {
   const file = googleFile.files[0];
   if (!file) return;
-  const importTarget = localWorkspace;
+  const importTarget = workspaceVersion;
   googleFile.value = '';
   importing = true;
   render();
@@ -909,7 +957,7 @@ googleFile.addEventListener('change', async () => {
     importing = false;
     render();
   }
-  if (importTarget !== localWorkspace) {
+  if (importTarget !== workspaceVersion) {
     showNotice('The account changed while the file was loading. Choose the file again.');
     return;
   }
@@ -1072,7 +1120,7 @@ restoreFile.addEventListener('change', async () => {
   const file = restoreFile.files[0];
   restoreFile.value = '';
   if (!file) return;
-  const restoreTarget = localWorkspace;
+  const restoreTarget = workspaceVersion;
   let backup;
   try {
     backup = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
@@ -1086,11 +1134,11 @@ restoreFile.addEventListener('change', async () => {
       'Choose a Taskflow backup JSON file.');
     return;
   }
-  if (restoreTarget !== localWorkspace) {
+  if (restoreTarget !== workspaceVersion) {
     reportBackup('The account changed. Select the backup again.');
     return;
   }
-  if (localWorkspace) {
+  if (mode === 'cloud') {
     if (!window.confirm('Replace your signed-in Taskflow workspace with this backup?')) {
       reportBackup('Restore canceled. Your tasks were not changed.');
       return;
@@ -1331,22 +1379,32 @@ render();
 if (firebaseConfig) {
   connectFirebase(firebaseConfig).then(api => {
     cloud = setupCloud(api, {
-      data: workspaceData,
-      empty: () => Object.fromEntries(backupKeys.map(key => [key, []])),
+      empty: emptyWorkspace,
       valid: data => validBackup({ format: 'taskflow-backup', version: 1, data }),
-      canRefresh: () => !selection && !boardDrag && !importing &&
+      canRefresh: () => mode === 'cloud' && !selection && !boardDrag && !importing &&
         !document.querySelector('dialog[open]:not(#cloud-dialog)'),
+      status(message) {
+        if (mode === 'cloud') workspaceGate.textContent = message;
+      },
       apply(data) {
-        const entering = !localWorkspace;
-        if (entering) localWorkspace = workspaceData();
+        if (mode !== 'cloud') return;
+        const entering = !cloudReady;
+        cloudReady = true;
         applyWorkspace(data, entering);
       },
       leave() {
-        if (!localWorkspace) return;
-        const local = localWorkspace;
-        localWorkspace = undefined;
-        applyWorkspace(local);
+        if (mode !== 'cloud') return;
+        workspaceVersion += 1;
+        cloudReady = false;
+        for (const modal of document.querySelectorAll('dialog[open]:not(#cloud-dialog)')) modal.close();
+        applyWorkspace(emptyWorkspace());
       },
     });
-  }).catch(() => showNotice('Cloud sync could not start. Your browser-only data is still available.'));
+    cloud.setEnabled(mode === 'cloud');
+    render();
+  }).catch(() => {
+    workspaceGate.textContent = 'Cloud could not start. Refresh the page to retry.';
+  });
+} else {
+  workspaceGate.textContent = 'Cloud is unavailable until Firebase is configured.';
 }
