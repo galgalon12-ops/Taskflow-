@@ -185,8 +185,10 @@ button:disabled { cursor: default; opacity: .58; }
 .task-list-entry, .task-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 5px; align-items: start; }
 .task-list-entry > .task-children, .task-list-entry > .selectable-card { grid-column: 1 / -1; }
 .task-done { min-height: 34px; padding: 4px 6px; color: #28674f; font-size: 12px; }
-.deleted-tasks { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.deleted-tasks { display: flex; align-items: start; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .board > .deleted-tasks { grid-column: 1 / -1; }
+.deleted-tasks details { flex: 1 1 100px; min-width: 0; }
+.purge-tasks { margin-inline-start: auto; min-height: 32px; padding: 4px 7px; font-size: 12px; }
 .deleted-tasks summary { cursor: pointer; font-weight: 650; color: var(--text-muted); font-size: 13px; }
 .deleted-tasks .list-items { margin-top: 8px; }
 .deleted-task-row {

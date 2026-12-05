@@ -41,6 +41,7 @@ const importButton = document.querySelector('#import-google');
 const googleFile = document.querySelector('#google-file');
 const deleteButton = document.querySelector('#delete-task');
 const listDeleteDialog = document.querySelector('#list-delete-dialog');
+const purgeTasksDialog = document.querySelector('#purge-tasks-dialog');
 const taskContext = document.querySelector('#task-context');
 const moveAction = document.querySelector('#move-task-action');
 const moveDialog = document.querySelector('#move-task-dialog');
@@ -1351,8 +1352,27 @@ function renderDoneButton(task) {
   return done;
 }
 
+let pendingPurge;
+purgeTasksDialog.addEventListener('close', () => { pendingPurge = undefined; });
+purgeTasksDialog.querySelector('form').addEventListener('submit', event => {
+  if (event.submitter?.value !== 'purge' || !pendingPurge) return;
+  event.preventDefault();
+  const { ids, key, target } = pendingPurge;
+  pendingPurge = undefined;
+  purgeTasksDialog.close();
+  if (target !== workspaceVersion) return;
+  const remaining = tasks.filter(task => !task.deleted || listKey(task) !== key || !ids.has(task.id));
+  const count = tasks.length - remaining.length;
+  if (!count) return;
+  openTrashLists.delete(key);
+  updateTasks(remaining, count + (count === 1 ? ' task permanently deleted.' : ' tasks permanently deleted.'));
+  const list = board.querySelector('[data-list="' + CSS.escape(JSON.stringify(key)) + '"]');
+  (list?.querySelector('.list-name') ?? newTaskButton).focus({ preventScroll: true });
+});
+
 function renderDeletedTasks(key, deleted) {
-  const details = element('details', 'deleted-tasks');
+  const section = element('div', 'deleted-tasks');
+  const details = element('details');
   details.open = openTrashLists.has(key);
   details.addEventListener('toggle', () => {
     if (!details.isConnected) return;
@@ -1360,6 +1380,18 @@ function renderDeletedTasks(key, deleted) {
     else openTrashLists.delete(key);
   });
   details.append(element('summary', '', 'Deleted tasks (' + deleted.length + ')'));
+  const purge = element('button', 'secondary danger purge-tasks', 'Delete all permanently');
+  purge.type = 'button';
+  purge.addEventListener('click', () => {
+    const ids = new Set(tasks.filter(task => task.deleted && listKey(task) === key).map(task => task.id));
+    if (!ids.size) return;
+    pendingPurge = { ids, key, target: workspaceVersion };
+    const scope = key === null ? 'this workspace’s uncategorized tasks' : '“' + listNames().get(key) + '”';
+    document.querySelector('#purge-tasks-description').textContent =
+      'Permanently delete ' + ids.size + (ids.size === 1 ? ' deleted task' : ' deleted tasks') +
+      ' from ' + scope + ', including any hidden by filters? This cannot be undone.';
+    purgeTasksDialog.showModal();
+  });
   const items = element('ul', 'list-items');
   for (const task of deleted) {
     const row = element('li', 'deleted-task-row');
@@ -1376,7 +1408,8 @@ function renderDeletedTasks(key, deleted) {
     items.append(row);
   }
   details.append(items);
-  return details;
+  section.append(details, purge);
+  return section;
 }
 
 function renderListActions(key, group) {

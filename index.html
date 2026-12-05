@@ -125,6 +125,16 @@
       </div>
     </form>
   </dialog>
+  <dialog id="purge-tasks-dialog" aria-labelledby="purge-tasks-title" aria-describedby="purge-tasks-description">
+    <form method="dialog">
+      <h2 id="purge-tasks-title">Permanently delete tasks?</h2>
+      <p id="purge-tasks-description"></p>
+      <div class="dialog-actions">
+        <button class="secondary" value="cancel" autofocus>Cancel</button>
+        <button class="danger-primary" value="purge">Delete permanently</button>
+      </div>
+    </form>
+  </dialog>
   <div id="task-context" class="task-context" popover="manual">
     <button type="button" id="move-task-action">Move to list</button>
   </div>
