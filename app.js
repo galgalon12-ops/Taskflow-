@@ -36,7 +36,6 @@ const priorityFilter = document.querySelector('#priority-filter');
 const dialog = document.querySelector('#editor');
 const form = document.querySelector('#task-form');
 const notice = document.querySelector('#notice');
-const newTaskButton = document.querySelector('#new-task');
 const importButton = document.querySelector('#import-google');
 const googleFile = document.querySelector('#google-file');
 const deleteButton = document.querySelector('#delete-task');
@@ -65,6 +64,7 @@ let movingIds = null;
 let tasks = [];
 let view = 'board';
 let editingId = null;
+let newTaskList = null;
 let selection = null;
 let importing = false;
 let boardDrag = null;
@@ -224,10 +224,15 @@ function parentKey(task) {
 function listNames() {
   const lists = new Map();
   for (const task of tasks) {
-    const key = originalListKey(task);
+    if (!task.google && task.placement?.list != null) continue;
+    const key = task.google ? originalListKey(task) : listKey(task);
     if (!lists.has(key)) lists.set(key, task.google?.list || (task.google ? 'Google Tasks' : 'Other tasks'));
   }
   for (const [key, name] of customLists) lists.set(key, name);
+  for (const task of tasks) {
+    const key = listKey(task);
+    if (!lists.has(key)) lists.set(key, task.placement?.listTitle ?? 'Other tasks');
+  }
   for (const [key, name] of renamedLists) {
     if (lists.has(key)) lists.set(key, name);
   }
@@ -436,7 +441,12 @@ function renderLists(activeTasks, visible, visibleDeleted, listsWithDeletedTasks
     if (list.childElementCount) content.append(list);
     else content.append(element('p', 'empty', 'No active tasks'));
     if (group.deleted.length) content.append(renderDeletedTasks(key, group.deleted));
-    section.append(header, content);
+    const add = element('button', 'secondary list-new-task', '+ New task');
+    add.type = 'button';
+    add.disabled = Boolean(selection);
+    add.setAttribute('aria-label', 'New task in ' + group.title);
+    add.addEventListener('click', () => openEditor(null, 'todo', key));
+    section.append(header, add, content);
     board.append(section);
   }
   if (inBoard) board.scrollLeft = scrollLeft;
@@ -870,8 +880,9 @@ document.querySelector('#move-task-form').addEventListener('submit', event => {
   board.querySelector('[data-task="' + CSS.escape(taskToMove) + '"]')?.focus();
 });
 
-function openEditor(task, status = 'todo') {
+function openEditor(task, status = 'todo', list = null) {
   editingId = task?.id ?? null;
+  newTaskList = list;
   form.elements.title.setCustomValidity('');
   form.elements.title.value = task?.title ?? '';
   form.elements.description.value = task?.description ?? '';
@@ -1289,7 +1300,6 @@ document.querySelector('#new-list-form').addEventListener('submit', event => {
   (list?.querySelector(renaming ? '.list-name' : '.list-toggle') ?? search).focus();
 });
 
-newTaskButton.addEventListener('click', () => openEditor(null));
 document.querySelector('#close-editor').addEventListener('click', () => dialog.close());
 document.querySelector('#cancel-editor').addEventListener('click', () => dialog.close());
 search.addEventListener('input', render);
@@ -1313,16 +1323,24 @@ form.addEventListener('submit', event => {
     status: fields.get('status'),
     priority: fields.get('priority'),
   };
+  if (!editingId) {
+    if (newTaskList !== null) {
+      task.placement = { list: newTaskList, parentId: null, listTitle: listNames().get(newTaskList) };
+    }
+    collapsedLists.delete(newTaskList);
+    search.value = '';
+    priorityFilter.value = '';
+  }
   dialog.close();
   updateTasks(editingId ? tasks.map(item => item.id === editingId ? task : item) : [...tasks, task]);
   const card = board.querySelector('[data-task="' + CSS.escape(task.id) + '"]');
-  (card ?? newTaskButton).focus();
+  (card ?? document.querySelector('#new-list')).focus();
 });
 
 deleteButton.addEventListener('click', () => {
   dialog.close();
   moveToTrash(new Set([editingId]));
-  newTaskButton.focus();
+  document.querySelector('#new-list').focus();
 });
 
 function moveToTrash(ids) {
@@ -1367,7 +1385,7 @@ purgeTasksDialog.querySelector('form').addEventListener('submit', event => {
   openTrashLists.delete(key);
   updateTasks(remaining, count + (count === 1 ? ' task permanently deleted.' : ' tasks permanently deleted.'));
   const list = board.querySelector('[data-list="' + CSS.escape(JSON.stringify(key)) + '"]');
-  (list?.querySelector('.list-name') ?? newTaskButton).focus({ preventScroll: true });
+  (list?.querySelector('.list-name') ?? document.querySelector('#new-list')).focus({ preventScroll: true });
 });
 
 function renderDeletedTasks(key, deleted) {

@@ -168,6 +168,7 @@ button:disabled { cursor: default; opacity: .58; }
   border: 1px solid #eae5f0; border-radius: 16px;
 }
 .list-header { display: flex; align-items: center; gap: 8px; }
+.list-new-task { margin-block: 8px; min-height: 32px; padding: 4px 9px; font-size: 13px; }
 .list-content { margin-top: 8px; }
 .list-heading { font-size: 17px; line-height: 1.35; margin: 0 2px; overflow-wrap: anywhere; }
 .list-name {
