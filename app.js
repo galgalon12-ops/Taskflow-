@@ -1408,7 +1408,7 @@ function renderDeletedTasks(key, deleted) {
     items.append(row);
   }
   details.append(items);
-  section.append(details, purge);
+  section.append(purge, details);
   return section;
 }
 
