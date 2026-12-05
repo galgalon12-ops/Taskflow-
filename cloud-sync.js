@@ -36,6 +36,7 @@ export function setupCloud(api, workspace) {
     }[state.failure] || 'Cloud sync could not finish. Retry sync when your connection is available.';
     display(message, true);
     buttons();
+    return message;
   }
 
   async function refresh(state, discardPending = false) {
@@ -89,6 +90,24 @@ export function setupCloud(api, workspace) {
     if (!session?.active) return;
     session.pending = JSON.stringify(data);
     void flush(session);
+  }
+
+  async function replace(data) {
+    const state = session;
+    if (!state?.active) return 'Sign in and wait for your cloud board to load.';
+    if (state.writing || state.pending) return 'Finish syncing your current changes before restoring.';
+    if (state.failure) return 'Resolve the sync error in Cloud account before restoring.';
+    state.writing = true;
+    try {
+      state.revision = await api.write(state.uid, state.revision, JSON.stringify(data));
+      if (session !== state) return 'The account changed during restore.';
+      display('Changes saved to your account.');
+      return '';
+    } catch (error) {
+      return problem(state, error) || 'The account changed during restore.';
+    } finally {
+      state.writing = false;
+    }
   }
 
   function watch(state) {
@@ -169,5 +188,5 @@ export function setupCloud(api, workspace) {
     event.returnValue = '';
   });
 
-  return { queue, refreshIfChanged, setEnabled, hasUnsavedChanges: () => Boolean(session?.pending || session?.writing) };
+  return { queue, replace, refreshIfChanged, setEnabled, hasUnsavedChanges: () => Boolean(session?.pending || session?.writing) };
 }

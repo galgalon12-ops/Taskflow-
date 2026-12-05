@@ -1115,11 +1115,27 @@ document.querySelector('#download-backup').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   reportBackup('Backup downloaded.');
 });
-document.querySelector('#restore-backup').addEventListener('click', () => restoreFile.click());
+const restoreButton = document.querySelector('#restore-backup');
+const confirmRestore = document.querySelector('#confirm-restore');
+const closeBackup = backupDialog.querySelector('button[value="close"]');
+let stagedRestore;
+let restoring = false;
+
+function clearStagedRestore() {
+  stagedRestore = undefined;
+  confirmRestore.hidden = true;
+}
+
+backupDialog.addEventListener('close', clearStagedRestore);
+backupDialog.addEventListener('cancel', event => {
+  if (restoring) event.preventDefault();
+});
+restoreButton.addEventListener('click', () => restoreFile.click());
 restoreFile.addEventListener('change', async () => {
   const file = restoreFile.files[0];
   restoreFile.value = '';
   if (!file) return;
+  clearStagedRestore();
   const restoreTarget = workspaceVersion;
   let backup;
   try {
@@ -1138,26 +1154,43 @@ restoreFile.addEventListener('change', async () => {
     reportBackup('The account changed. Select the backup again.');
     return;
   }
+  if (!backupDialog.open) return;
+  stagedRestore = { backup, restoreTarget };
+  confirmRestore.hidden = false;
+  const destination = mode === 'cloud' ? 'cloud account' : 'local workspace';
+  reportBackup('Replace the tasks and lists in your ' + destination + ' with this backup?');
+  confirmRestore.focus();
+});
+
+confirmRestore.addEventListener('click', async () => {
+  if (!stagedRestore || restoring) return;
+  const { backup, restoreTarget } = stagedRestore;
+  if (restoreTarget !== workspaceVersion) {
+    clearStagedRestore();
+    reportBackup('The account changed. Select the backup again.');
+    return;
+  }
   if (mode === 'cloud') {
-    if (!window.confirm('Replace your signed-in Taskflow workspace with this backup?')) {
-      reportBackup('Restore canceled. Your tasks were not changed.');
+    restoring = true;
+    confirmRestore.disabled = restoreButton.disabled = closeBackup.disabled = true;
+    reportBackup('Saving backup to your cloud account…');
+    const error = await cloud.replace(backup.data);
+    restoring = false;
+    confirmRestore.disabled = restoreButton.disabled = closeBackup.disabled = false;
+    if (restoreTarget !== workspaceVersion) return;
+    if (error) {
+      reportBackup(error);
       return;
     }
     applyWorkspace(backup.data, true, true);
-    saveCloud();
     backupDialog.close();
-    showNotice('Backup loaded. Check Cloud sync for save status.', true);
+    showNotice('Taskflow backup restored and saved to your cloud account.', true);
     return;
   }
   const previous = new Map();
   const written = [];
   try {
     for (const key of backupKeys) previous.set(key, localStorage.getItem(key));
-    if ([...previous.values()].some(value => value !== null) &&
-        !window.confirm('Replace the Taskflow data saved in this browser with this backup?')) {
-      reportBackup('Restore canceled. Your tasks were not changed.');
-      return;
-    }
     for (const key of backupKeys) {
       localStorage.setItem(key, JSON.stringify(backup.data[key]));
       written.push(key);
