@@ -867,22 +867,51 @@ function googleTasksFromExport(data) {
   });
 }
 
+function revealImportedTasks(imported) {
+  search.value = '';
+  priorityFilter.value = '';
+  for (const task of imported) {
+    const key = listKey(task);
+    if (!deletedLists.has(key)) {
+      collapsedLists.delete(key);
+      if (task.deleted) openTrashLists.add(key);
+    }
+  }
+  if (imported.some(task => task.google) || customLists.size) view = 'lists';
+}
+
+function importSaveStatus() {
+  if (localWorkspace) return ' Check Cloud account for save status.';
+  if (cloud) return ' Saved in this browser. Use Cloud sync to move it to your account.';
+  return '';
+}
+
 importButton.addEventListener('click', () => googleFile.click());
 googleFile.addEventListener('change', async () => {
   const file = googleFile.files[0];
   if (!file) return;
+  const importTarget = localWorkspace;
   googleFile.value = '';
   importing = true;
   render();
   let imported;
   try {
-    imported = googleTasksFromExport(JSON.parse((await file.text()).replace(/^\uFEFF/, '')));
+    const data = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+    if (data?.format === 'taskflow-backup') {
+      showNotice('This is a Taskflow backup. Use Backup → Restore backup.');
+      return;
+    }
+    imported = googleTasksFromExport(data);
   } catch {
     showNotice('Choose the Tasks.json file from your Google Takeout ZIP.');
     return;
   } finally {
     importing = false;
     render();
+  }
+  if (importTarget !== localWorkspace) {
+    showNotice('The account changed while the file was loading. Choose the file again.');
+    return;
   }
 
   const knownIds = new Set(tasks.map(task => task.id));
@@ -912,19 +941,25 @@ googleFile.addEventListener('change', async () => {
     return true;
   });
   if (!added.length && !updated) {
-    const hasDeleted = tasks.some(task => task.deleted && importedById.has(task.id));
-    const message = hasDeleted ? 'These Google Tasks were already imported. Open each list to restore its deleted tasks.'
-      : imported.length ? 'These Google Tasks are already on your board.' : 'No tasks were found in this file.';
+    const existingImports = tasks.filter(task => importedById.has(task.id));
+    revealImportedTasks(existingImports);
+    const hasDeletedLists = existingImports.some(task => deletedLists.has(listKey(task)));
+    const hasDeletedTasks = existingImports.some(task => task.deleted);
+    const locations = (hasDeletedLists ? ' Open Deleted lists to find archived lists.' : '') +
+      (hasDeletedTasks ? ' Open Deleted tasks to restore individual tasks.' : '');
+    const message = imported.length ? 'These Google Tasks were already imported.' + locations
+      : 'No tasks were found in this file.';
     showNotice(message + (imported.length ? importDetails : ''), true);
+    render();
     return;
   }
-  search.value = '';
-  priorityFilter.value = '';
-  view = 'lists';
+  revealImportedTasks([...existing.filter(task => importedById.has(task.id)), ...added]);
+  const archivedCount = added.filter(task => deletedLists.has(listKey(task))).length;
   const summary = added.length
     ? 'Imported ' + added.length + (added.length === 1 ? ' task' : ' tasks') + ' from Google Tasks.'
     : 'Updated the order and parent links from Google Tasks.';
-  updateTasks([...existing, ...added], summary + importDetails);
+  const archived = archivedCount ? ' Some tasks are in Deleted lists.' : '';
+  updateTasks([...existing, ...added], summary + archived + importDetails + importSaveStatus());
 });
 
 viewPicker.addEventListener('click', event => {
@@ -975,7 +1010,7 @@ function workspaceData() {
   };
 }
 
-function applyWorkspace(data, resetView = true) {
+function applyWorkspace(data, resetView = true, revealTasks = false) {
   tasks = restoreGoogleParents(data[storageKey]);
   deletedLists = new Set(data[deletedListsKey]);
   customLists = new Map(data[customListsKey]);
@@ -990,6 +1025,7 @@ function applyWorkspace(data, resetView = true) {
     for (const key of listNames().keys()) collapsedLists.add(key);
     view = customLists.size || tasks.some(task => task.google) ? 'lists' : 'board';
   }
+  if (revealTasks) revealImportedTasks(tasks);
   render();
 }
 
@@ -1039,13 +1075,15 @@ restoreFile.addEventListener('change', async () => {
   const restoreTarget = localWorkspace;
   let backup;
   try {
-    backup = JSON.parse(await file.text());
+    backup = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
   } catch {
     reportBackup('Unable to read this backup file.');
     return;
   }
   if (!validBackup(backup)) {
-    reportBackup('Choose a Taskflow backup JSON file.');
+    const googleExport = ['tasks#taskLists', 'tasks#tasks', 'tasks#taskList'].includes(backup?.kind);
+    reportBackup(googleExport ? 'This is a Google Tasks export. Use Import Google Tasks.' :
+      'Choose a Taskflow backup JSON file.');
     return;
   }
   if (restoreTarget !== localWorkspace) {
@@ -1053,8 +1091,11 @@ restoreFile.addEventListener('change', async () => {
     return;
   }
   if (localWorkspace) {
-    if (!window.confirm('Replace your signed-in Taskflow workspace with this backup?')) return;
-    applyWorkspace(backup.data);
+    if (!window.confirm('Replace your signed-in Taskflow workspace with this backup?')) {
+      reportBackup('Restore canceled. Your tasks were not changed.');
+      return;
+    }
+    applyWorkspace(backup.data, true, true);
     saveCloud();
     backupDialog.close();
     showNotice('Backup loaded. Check Cloud sync for save status.', true);
@@ -1065,7 +1106,10 @@ restoreFile.addEventListener('change', async () => {
   try {
     for (const key of backupKeys) previous.set(key, localStorage.getItem(key));
     if ([...previous.values()].some(value => value !== null) &&
-        !window.confirm('Replace the Taskflow data saved in this browser with this backup?')) return;
+        !window.confirm('Replace the Taskflow data saved in this browser with this backup?')) {
+      reportBackup('Restore canceled. Your tasks were not changed.');
+      return;
+    }
     for (const key of backupKeys) {
       localStorage.setItem(key, JSON.stringify(backup.data[key]));
       written.push(key);
@@ -1084,9 +1128,11 @@ restoreFile.addEventListener('change', async () => {
     reportBackup('The backup could not be saved in this browser.');
     return;
   }
-  applyWorkspace(backup.data);
+  applyWorkspace(backup.data, true, true);
   backupDialog.close();
-  showNotice('Taskflow backup restored.', true);
+  const restoredCount = backup.data[storageKey].length;
+  showNotice('Taskflow backup restored. ' + restoredCount + (restoredCount === 1 ? ' task loaded.' : ' tasks loaded.') +
+    importSaveStatus(), true);
 });
 
 document.querySelector('#new-list').addEventListener('click', () => openListEditor());
@@ -1288,7 +1334,7 @@ if (firebaseConfig) {
       data: workspaceData,
       empty: () => Object.fromEntries(backupKeys.map(key => [key, []])),
       valid: data => validBackup({ format: 'taskflow-backup', version: 1, data }),
-      canRefresh: () => !selection && !boardDrag &&
+      canRefresh: () => !selection && !boardDrag && !importing &&
         !document.querySelector('dialog[open]:not(#cloud-dialog)'),
       apply(data) {
         const entering = !localWorkspace;
