@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /taskflowWorkspaces/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      allow get: if owner();
+      allow create, update: if owner()
+        && request.resource.data.keys().hasOnly(['revision', 'count'])
+        && request.resource.data.revision is int
+        && request.resource.data.revision > 0
+        && request.resource.data.count is int
+        && request.resource.data.count >= 1
+        && request.resource.data.count <= 48;
+
+      match /chunks/{chunk} {
+        allow get, delete: if owner();
+        allow create, update: if owner()
+          && chunk.matches('^[0-9]{1,2}$')
+          && request.resource.data.keys().hasOnly(['data'])
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 160000;
+      }
+    }
+  }
+}

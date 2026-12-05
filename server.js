@@ -5,6 +5,9 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/styles.css', ['styles.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
+  ['/firebase-config.js', ['firebase-config.js', 'text/javascript']],
+  ['/firebase-sync.js', ['firebase-sync.js', 'text/javascript']],
+  ['/cloud-sync.js', ['cloud-sync.js', 'text/javascript']],
 ]);
 const port = Number(process.env.PORT ?? 3000);
 

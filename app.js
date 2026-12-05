@@ -1,3 +1,7 @@
+import { firebaseConfig } from './firebase-config.js';
+import { connectFirebase } from './firebase-sync.js';
+import { setupCloud } from './cloud-sync.js';
+
 const columns = [
   { id: 'todo', label: 'To do' },
   { id: 'doing', label: 'In progress' },
@@ -64,6 +68,8 @@ let selection = null;
 let importing = false;
 let boardDrag = null;
 let dropMarker = null;
+let cloud;
+let localWorkspace;
 for (const key of listNames().keys()) collapsedLists.add(key);
 
 function element(tag, className, text) {
@@ -124,12 +130,13 @@ function setListDeleted(key, deleted) {
   if (deleted) next.add(key);
   else next.delete(key);
   try {
-    localStorage.setItem(deletedListsKey, JSON.stringify([...next]));
+    saveLocal(deletedListsKey, [...next]);
   } catch {
     showNotice('The list change could not be saved in this browser.');
     return false;
   }
   deletedLists = next;
+  saveCloud();
   showNotice(deleted ? 'List deleted.' : 'List restored.', true);
   render();
   return true;
@@ -138,12 +145,21 @@ function setListDeleted(key, deleted) {
 function updateTasks(nextTasks, successMessage = '') {
   tasks = nextTasks;
   try {
-    localStorage.setItem(storageKey, JSON.stringify(tasks));
+    saveLocal(storageKey, tasks);
     showNotice(successMessage, true);
   } catch {
     showNotice('Changes could not be saved in this browser. Keep this tab open to retain them.');
   }
+  saveCloud();
   render();
+}
+
+function saveLocal(key, value) {
+  if (!localWorkspace) localStorage.setItem(key, JSON.stringify(value));
+}
+
+function saveCloud() {
+  if (localWorkspace) cloud?.queue(workspaceData());
 }
 
 function originalListKey(task) {
@@ -197,6 +213,7 @@ function restoreGoogleParents(savedTasks) {
 }
 
 function render() {
+  cloud?.refreshIfChanged();
   if (taskContext.matches(':popover-open')) taskContext.hidePopover();
   const names = listNames();
   const boardTasks = tasks.filter(task => !deletedLists.has(listKey(task)));
@@ -670,12 +687,13 @@ function reorderLists(source, target) {
   if (targetIndex < 0) return;
   next.splice(targetIndex + (target.before ? 0 : 1), 0, source);
   try {
-    localStorage.setItem(listOrderKey, JSON.stringify(next));
+    saveLocal(listOrderKey, next);
   } catch {
     showNotice('The list order could not be saved in this browser.');
     return;
   }
   listOrder = next;
+  saveCloud();
   showNotice('List order saved.', true);
   render();
 }
@@ -943,14 +961,36 @@ function makeBackup() {
     format: 'taskflow-backup',
     version: 1,
     exportedAt: new Date().toISOString(),
-    data: {
-      [storageKey]: tasks,
-      [deletedListsKey]: [...deletedLists],
-      [customListsKey]: [...customLists],
-      [listOrderKey]: listOrder,
-      [listNamesKey]: [...renamedLists],
-    },
+    data: workspaceData(),
   };
+}
+
+function workspaceData() {
+  return {
+    [storageKey]: tasks,
+    [deletedListsKey]: [...deletedLists],
+    [customListsKey]: [...customLists],
+    [listOrderKey]: listOrder,
+    [listNamesKey]: [...renamedLists],
+  };
+}
+
+function applyWorkspace(data, resetView = true) {
+  tasks = restoreGoogleParents(data[storageKey]);
+  deletedLists = new Set(data[deletedListsKey]);
+  customLists = new Map(data[customListsKey]);
+  listOrder = data[listOrderKey];
+  renamedLists = new Map(data[listNamesKey]);
+  selection = null;
+  if (resetView) {
+    search.value = '';
+    priorityFilter.value = '';
+    collapsedLists.clear();
+    openTrashLists.clear();
+    for (const key of listNames().keys()) collapsedLists.add(key);
+    view = customLists.size || tasks.some(task => task.google) ? 'lists' : 'board';
+  }
+  render();
 }
 
 function validBackup(backup) {
@@ -996,6 +1036,7 @@ restoreFile.addEventListener('change', async () => {
   const file = restoreFile.files[0];
   restoreFile.value = '';
   if (!file) return;
+  const restoreTarget = localWorkspace;
   let backup;
   try {
     backup = JSON.parse(await file.text());
@@ -1005,6 +1046,18 @@ restoreFile.addEventListener('change', async () => {
   }
   if (!validBackup(backup)) {
     reportBackup('Choose a Taskflow backup JSON file.');
+    return;
+  }
+  if (restoreTarget !== localWorkspace) {
+    reportBackup('The account changed. Select the backup again.');
+    return;
+  }
+  if (localWorkspace) {
+    if (!window.confirm('Replace your signed-in Taskflow workspace with this backup?')) return;
+    applyWorkspace(backup.data);
+    saveCloud();
+    backupDialog.close();
+    showNotice('Backup loaded. Check Cloud sync for save status.', true);
     return;
   }
   const previous = new Map();
@@ -1031,21 +1084,9 @@ restoreFile.addEventListener('change', async () => {
     reportBackup('The backup could not be saved in this browser.');
     return;
   }
-  tasks = restoreGoogleParents(backup.data[storageKey]);
-  deletedLists = new Set(backup.data[deletedListsKey]);
-  customLists = new Map(backup.data[customListsKey]);
-  listOrder = backup.data[listOrderKey];
-  renamedLists = new Map(backup.data[listNamesKey]);
-  selection = null;
-  search.value = '';
-  priorityFilter.value = '';
-  collapsedLists.clear();
-  openTrashLists.clear();
-  for (const key of listNames().keys()) collapsedLists.add(key);
-  view = customLists.size || tasks.some(task => task.google) ? 'lists' : 'board';
+  applyWorkspace(backup.data);
   backupDialog.close();
   showNotice('Taskflow backup restored.', true);
-  render();
 });
 
 document.querySelector('#new-list').addEventListener('click', () => openListEditor());
@@ -1063,7 +1104,7 @@ document.querySelector('#new-list-form').addEventListener('submit', event => {
   const key = renaming ? editingList : 'custom:' + crypto.randomUUID();
   const next = new Map(renaming ? renamedLists : customLists).set(key, name);
   try {
-    localStorage.setItem(renaming ? listNamesKey : customListsKey, JSON.stringify([...next]));
+    saveLocal(renaming ? listNamesKey : customListsKey, [...next]);
   } catch {
     newListName.setCustomValidity('The list could not be saved in this browser.');
     newListName.reportValidity();
@@ -1076,6 +1117,7 @@ document.querySelector('#new-list-form').addEventListener('submit', event => {
     priorityFilter.value = '';
     view = 'lists';
   }
+  saveCloud();
   newListDialog.close();
   showNotice(renaming ? 'List renamed.' : 'List created.', true);
   render();
@@ -1239,3 +1281,26 @@ function renderListActions(key, group) {
 }
 
 render();
+
+if (firebaseConfig) {
+  connectFirebase(firebaseConfig).then(api => {
+    cloud = setupCloud(api, {
+      data: workspaceData,
+      empty: () => Object.fromEntries(backupKeys.map(key => [key, []])),
+      valid: data => validBackup({ format: 'taskflow-backup', version: 1, data }),
+      canRefresh: () => !selection && !boardDrag &&
+        !document.querySelector('dialog[open]:not(#cloud-dialog)'),
+      apply(data) {
+        const entering = !localWorkspace;
+        if (entering) localWorkspace = workspaceData();
+        applyWorkspace(data, entering);
+      },
+      leave() {
+        if (!localWorkspace) return;
+        const local = localWorkspace;
+        localWorkspace = undefined;
+        applyWorkspace(local);
+      },
+    });
+  }).catch(() => showNotice('Cloud sync could not start. Your browser-only data is still available.'));
+}

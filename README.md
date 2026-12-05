@@ -34,6 +34,15 @@ Open **Backup → Download backup** in the browser that contains your Taskflow d
 
 Publish the repository's default branch from the root directory in **Settings → Pages**. GitHub Pages serves the static files directly. The Node server is for local development and previews.
 
+## Firebase cloud sync
+
+1. In Firebase Console, add Firebase to your existing Google Cloud project or choose a Firebase project you own. Register a Web app and put its public web configuration in `firebase-config.js`. Do not add service-account keys or other private credentials to the repository.
+2. In **Authentication → Sign-in method**, enable Google. In **Authentication → Settings → Authorized domains**, add `galgalon12-ops.github.io` for the published app.
+3. Create the default **Cloud Firestore** database if needed. Publish `firestore.rules` using the Rules tab or `firebase deploy --only firestore:rules --project PROJECT_ID`. If this project serves other apps, merge the `taskflowWorkspaces` match block into its existing rules and verify that no broader match grants access to that collection.
+4. After deploying the web configuration, open **Cloud sync → Sign in with Google**. For a new account, use **Copy browser data** on the device that has your tasks. If you have a Taskflow backup instead, select **Start empty**, wait for the first save, then use **Backup → Restore backup** while signed in.
+
+The signed-in workspace is separate from the browser-only workspace. Keep a local backup before moving data. Taskflow refuses to overwrite a newer revision saved by another device. If that happens, download any unsynced work before using **Load cloud version**.
+
 Use the minus or plus by a list name to collapse or expand it, or choose **Collapse all** to collapse every list. In an expanded list, **Delete all** selects that list's active tasks. Uncheck the tasks you want to keep, then choose **Delete selected**. **Undelete all** restores deleted tasks in that list, including tasks deleted individually.
 
 When a Google list is collapsed, **Delete list** moves the entire list to **Deleted lists**. Restoring the list keeps the previous deletion state of its individual tasks.
