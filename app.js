@@ -961,7 +961,10 @@ googleFile.addEventListener('change', async () => {
     showNotice('The account changed while the file was loading. Choose the file again.');
     return;
   }
+  importGoogleTasks(imported);
+});
 
+function importGoogleTasks(imported) {
   const knownIds = new Set(tasks.map(task => task.id));
   const importedById = new Map(imported.map(task => [task.id, task]));
   const subtasks = imported.filter(task => task.google.parentId);
@@ -977,7 +980,7 @@ googleFile.addEventListener('change', async () => {
   let updated = 0;
   const existing = tasks.map(task => {
     const source = importedById.get(task.id)?.google;
-    if (!source) return task;
+    if (!source || !task.google) return task;
     const { parent, parentId, position } = source;
     if (task.google.parent === parent && task.google.parentId === parentId && task.google.position === position) return task;
     updated += 1;
@@ -1008,7 +1011,7 @@ googleFile.addEventListener('change', async () => {
     : 'Updated the order and parent links from Google Tasks.';
   const archived = archivedCount ? ' Some tasks are in Deleted lists.' : '';
   updateTasks([...existing, ...added], summary + archived + importDetails + importSaveStatus());
-});
+}
 
 viewPicker.addEventListener('click', event => {
   const button = event.target.closest('button[data-view]');
@@ -1117,13 +1120,19 @@ document.querySelector('#download-backup').addEventListener('click', () => {
 });
 const restoreButton = document.querySelector('#restore-backup');
 const confirmRestore = document.querySelector('#confirm-restore');
+const confirmGoogleImport = document.querySelector('#confirm-google-import');
 const closeBackup = backupDialog.querySelector('button[value="close"]');
 let stagedRestore;
+let stagedGoogleImport;
+let restoreRead = 0;
 let restoring = false;
 
 function clearStagedRestore() {
+  restoreRead += 1;
   stagedRestore = undefined;
+  stagedGoogleImport = undefined;
   confirmRestore.hidden = true;
+  confirmGoogleImport.hidden = true;
 }
 
 backupDialog.addEventListener('close', clearStagedRestore);
@@ -1136,30 +1145,57 @@ restoreFile.addEventListener('change', async () => {
   restoreFile.value = '';
   if (!file) return;
   clearStagedRestore();
+  reportBackup('Reading file…');
+  const read = restoreRead;
   const restoreTarget = workspaceVersion;
-  let backup;
+  let data;
   try {
-    backup = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+    data = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
   } catch {
-    reportBackup('Unable to read this backup file.');
+    if (read === restoreRead && backupDialog.open) reportBackup('Unable to read this JSON file.');
     return;
   }
-  if (!validBackup(backup)) {
-    const googleExport = ['tasks#taskLists', 'tasks#tasks', 'tasks#taskList'].includes(backup?.kind);
-    reportBackup(googleExport ? 'This is a Google Tasks export. Use Import Google Tasks.' :
-      'Choose a Taskflow backup JSON file.');
-    return;
-  }
+  if (read !== restoreRead || !backupDialog.open) return;
   if (restoreTarget !== workspaceVersion) {
-    reportBackup('The account changed. Select the backup again.');
+    reportBackup('The account changed. Select the file again.');
     return;
   }
-  if (!backupDialog.open) return;
-  stagedRestore = { backup, restoreTarget };
+  if (data?.format !== 'taskflow-backup') {
+    let imported;
+    try {
+      imported = googleTasksFromExport(data);
+    } catch {
+      reportBackup('Choose a Taskflow backup or a Google Tasks export.');
+      return;
+    }
+    stagedGoogleImport = { imported, restoreTarget };
+    confirmGoogleImport.hidden = false;
+    const destination = mode === 'cloud' ? 'cloud workspace' : 'local workspace';
+    reportBackup('Add Google Tasks to your ' + destination + '? Existing tasks will be kept.');
+    confirmGoogleImport.focus();
+    return;
+  }
+  if (!validBackup(data)) {
+    reportBackup('This Taskflow backup is invalid or uses an unsupported version.');
+    return;
+  }
+  stagedRestore = { backup: data, restoreTarget };
   confirmRestore.hidden = false;
   const destination = mode === 'cloud' ? 'cloud account' : 'local workspace';
   reportBackup('Replace the tasks and lists in your ' + destination + ' with this backup?');
   confirmRestore.focus();
+});
+
+confirmGoogleImport.addEventListener('click', () => {
+  if (!stagedGoogleImport || restoring) return;
+  const { imported, restoreTarget } = stagedGoogleImport;
+  clearStagedRestore();
+  if (restoreTarget !== workspaceVersion) {
+    reportBackup('The account changed. Select the file again.');
+    return;
+  }
+  backupDialog.close();
+  importGoogleTasks(imported);
 });
 
 confirmRestore.addEventListener('click', async () => {
