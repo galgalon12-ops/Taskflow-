@@ -1,0 +1,39 @@
+# Taskflow
+
+Taskflow is a personal task board with To do, In progress, and Done columns. Select a task to edit it or drag it to a different column. Search and priority filters help find tasks, and the progress bar counts completed tasks across the whole board.
+
+## Run locally
+
+From this directory, run `npm start` with Node.js 20 or later, then open `http://localhost:3000`. Set `PORT` to use a different port. There are no packages to install.
+
+Sample tasks appear on the first visit. Task changes are saved in the current browser for the current site.
+
+## Import Google Tasks
+
+At [Google Takeout](https://takeout.google.com/), export only Tasks. Unzip the download, then select **Import Google Tasks** in Taskflow and choose `Takeout/Tasks/Tasks.json`.
+
+Taskflow reads the file locally and imports titles, notes, due dates, original list names, completion status, and stars as high priority. **Lists** stacks the lists vertically. **Board** places each list in a separate column. Both views nest subtasks under their parent. Imports are one-time copies. Recurrence rules and reminders are outside this import.
+
+Reimport the same file to refresh Google Tasks parent links and sibling order without duplicating tasks or replacing local edits. The import summary reports how many subtasks have a matching parent.
+
+Right-click a task and choose **Move to list** to change its list or parent. Moving a task also moves its subtasks. Manual moves are kept when you import the Google file again.
+
+Lists start collapsed when Taskflow opens. **New list** creates an empty list that you can move tasks into.
+
+In **Board**, use the scroll control above the columns to reach offscreen lists. Drag a task above or below another task to change its order. On a touchscreen, drag by the dotted handle. Dragging a parent task keeps its subtasks with it.
+
+Drag a list by its heading or dotted handle to rearrange the Board columns. **Done** moves a task to **Deleted tasks** at the bottom of its list. **Undelete** brings the task back with its previous status.
+
+Double-click a list name to rename it. Select a task to see its notes, status, priority, or imported due date in the editor.
+
+## Backup and restore
+
+Open **Backup → Download backup** in the browser that contains your Taskflow data. The JSON includes tasks, deleted items, custom lists, list order, and renamed lists. Use **Backup → Restore backup** on another device or site address to restore it. The backup is read and written in the browser.
+
+## GitHub Pages
+
+Publish the repository's default branch from the root directory in **Settings → Pages**. GitHub Pages serves the static files directly. The Node server is for local development and previews.
+
+Use the minus or plus by a list name to collapse or expand it, or choose **Collapse all** to collapse every list. In an expanded list, **Delete all** selects that list's active tasks. Uncheck the tasks you want to keep, then choose **Delete selected**. **Undelete all** restores deleted tasks in that list, including tasks deleted individually.
+
+When a Google list is collapsed, **Delete list** moves the entire list to **Deleted lists**. Restoring the list keeps the previous deletion state of its individual tasks.

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9fc">
+  <title>Taskflow · My Board</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="Taskflow home"><span class="brand-mark" aria-hidden="true">✓</span> Taskflow</a>
+      <div class="header-actions">
+        <button class="secondary" id="open-backup" type="button">Backup</button>
+        <button class="secondary" type="button" id="import-google">Import Google Tasks</button>
+        <input id="google-file" type="file" accept=".json,application/json" hidden>
+        <button class="primary" type="button" id="new-task"><span aria-hidden="true">＋</span> New task</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="tasks" aria-labelledby="board-title">
+      <div class="toolbar">
+        <div class="task-heading">
+          <h1 id="board-title">Tasks</h1>
+          <div class="view-picker" id="view-picker" role="group" aria-label="Task view" hidden>
+            <button type="button" data-view="lists" aria-pressed="true">Lists</button>
+            <button type="button" data-view="board" aria-pressed="false">Board</button>
+          </div>
+          <button class="secondary" id="collapse-all" type="button" aria-controls="board" hidden>Collapse all</button>
+          <button class="secondary" id="new-list" type="button">New list</button>
+        </div>
+        <div class="progress-summary">
+          <div class="progress-track" role="progressbar" aria-label="Tasks completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span id="progress-fill"></span>
+          </div>
+          <span id="progress-label"></span>
+        </div>
+        <div class="filters">
+          <label class="search-box"><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" aria-label="Search tasks" placeholder="Search tasks"></label>
+          <select id="priority-filter" aria-label="Filter tasks by priority">
+            <option value="">All priorities</option>
+            <option value="high">High priority</option>
+            <option value="medium">Medium priority</option>
+            <option value="low">Low priority</option>
+          </select>
+        </div>
+      </div>
+      <p id="notice" role="status" class="notice" hidden></p>
+      <div class="board-scroll" id="board-scroll" hidden>
+        <label for="board-position">Scroll board</label>
+        <input id="board-position" type="range" min="0" max="0" value="0" aria-controls="board">
+      </div>
+      <div class="board" id="board"></div>
+    </section>
+  </main>
+
+  <dialog id="backup-dialog" aria-labelledby="backup-title">
+    <form method="dialog">
+      <h2 id="backup-title">Taskflow backup</h2>
+      <p>Download your tasks, lists, order, and deleted items.</p>
+      <p id="backup-status" role="status" hidden></p>
+      <input id="restore-file" type="file" accept=".json,application/json" hidden>
+      <div class="dialog-actions">
+        <button class="secondary" value="close">Close</button>
+        <button class="secondary" id="restore-backup" type="button">Restore backup</button>
+        <button class="primary" id="download-backup" type="button">Download backup</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="task-form">
+      <div class="dialog-heading">
+        <h2 id="editor-title">New task</h2>
+        <button class="icon-button" id="close-editor" type="button" aria-label="Close">×</button>
+      </div>
+      <label>Title<input name="title" required maxlength="100" placeholder="What needs doing?" autofocus></label>
+      <label>Description<textarea name="description" rows="3" maxlength="500" placeholder="Add a few details"></textarea></label>
+      <p id="editor-due" class="editor-due" hidden></p>
+      <div class="form-row">
+        <label><span id="status-label">Status</span><select name="status" aria-labelledby="status-label"><option value="todo">To do</option><option value="doing">In progress</option><option value="done">Done</option></select></label>
+        <label><span id="priority-label">Priority</span><select name="priority" aria-labelledby="priority-label"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+      </div>
+      <div class="dialog-actions">
+        <button class="delete-button" id="delete-task" type="button" hidden>Delete task</button>
+        <button class="secondary" id="cancel-editor" type="button">Cancel</button>
+        <button class="primary" type="submit">Save task</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="list-delete-dialog" aria-labelledby="list-delete-title" aria-describedby="list-delete-description">
+    <form method="dialog">
+      <h2 id="list-delete-title">Delete list?</h2>
+      <p id="list-delete-description"></p>
+      <div class="dialog-actions">
+        <button class="secondary" value="cancel" autofocus>Cancel</button>
+        <button class="danger-primary" value="delete">Delete list</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="task-context" class="task-context" popover="manual">
+    <button type="button" id="move-task-action">Move to list</button>
+  </div>
+  <dialog id="new-list-dialog" aria-labelledby="new-list-title">
+    <form id="new-list-form">
+      <h2 id="new-list-title">New list</h2>
+      <label>List name<input id="new-list-name" dir="auto" maxlength="100" required autofocus></label>
+      <div class="dialog-actions">
+        <button class="secondary" id="cancel-new-list" type="button">Cancel</button>
+        <button class="primary" id="save-list" type="submit">Create list</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="move-task-dialog" aria-labelledby="move-task-title">
+    <form id="move-task-form">
+      <h2 id="move-task-title">Move to list</h2>
+      <p id="move-task-name" dir="auto"></p>
+      <label><span id="move-list-label">Destination list</span><select id="move-list" aria-labelledby="move-list-label" autofocus></select></label>
+      <label><span id="move-parent-label">Parent task (optional)</span><select id="move-parent" aria-labelledby="move-parent-label"></select></label>
+      <div class="dialog-actions">
+        <button class="secondary" id="cancel-move" type="button">Cancel</button>
+        <button class="primary" type="submit">Move task</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
