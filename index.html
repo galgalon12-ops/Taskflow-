@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#faf9fc">
   <title>Taskflow · My Board</title>
   <link rel="stylesheet" href="./styles.css?v=list-new-task">
-  <script type="module" src="./app.js?v=list-new-task"></script>
+  <script type="module" src="./app.js?v=board-task-order"></script>
 </head>
 <body>
   <header class="site-header">
@@ -34,8 +34,8 @@
         <div class="task-heading">
           <h1 id="board-title">Tasks</h1>
           <div class="view-picker" id="view-picker" role="group" aria-label="Task view" hidden>
-            <button type="button" data-view="lists" aria-pressed="true">Lists</button>
-            <button type="button" data-view="board" aria-pressed="false">Board</button>
+            <button type="button" data-view="lists" aria-pressed="false">Lists</button>
+            <button type="button" data-view="board" aria-pressed="true">Board</button>
           </div>
           <button class="secondary" id="collapse-all" type="button" aria-controls="board" hidden>Collapse all</button>
           <button class="secondary" id="new-list" type="button">New list</button>

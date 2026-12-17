@@ -305,7 +305,7 @@ function render() {
   board.className = hasLists ? (showLists ? 'task-lists' : 'list-board') : 'board';
   if (hasLists) {
     const listsWithDeletedTasks = new Set(deletedTasks.map(listKey));
-    renderLists(activeTasks, visible, visibleDeleted, listsWithDeletedTasks, Boolean(query || priority), names, !showLists);
+    renderLists(boardTasks, visible, visibleDeleted, listsWithDeletedTasks, Boolean(query || priority), names, !showLists);
     syncBoardScroll();
     return;
   }
@@ -345,8 +345,8 @@ function inGoogleOrder(siblings) {
   });
 }
 
-function renderLists(activeTasks, visible, visibleDeleted, listsWithDeletedTasks, filtering, names, inBoard) {
-  const tasksById = new Map(activeTasks.map(task => [task.id, task]));
+function renderLists(boardTasks, visible, visibleDeleted, listsWithDeletedTasks, filtering, names, inBoard) {
+  const tasksById = new Map(boardTasks.filter(task => !task.deleted).map(task => [task.id, task]));
   const included = new Set();
   for (const match of visible) {
     let task = match;
@@ -360,27 +360,29 @@ function renderLists(activeTasks, visible, visibleDeleted, listsWithDeletedTasks
   const matchingLists = new Set([...visible, ...visibleDeleted].map(listKey));
   for (const [key, title] of names) {
     if (!deletedLists.has(key) && (!filtering || matchingLists.has(key))) {
-      groups.set(key, { title, tasks: [], deleted: [], canUndelete: listsWithDeletedTasks.has(key) });
+      groups.set(key, { title, tasks: [], roots: [], deleted: [], canUndelete: listsWithDeletedTasks.has(key) });
     }
   }
   const children = new Map();
   for (const task of visibleDeleted) groups.get(listKey(task)).deleted.push(task);
-  for (const task of activeTasks) {
-    const key = listKey(task);
-    if (!included.has(task.id)) continue;
-    const group = groups.get(key);
-    group.tasks.push(task);
-    const parentId = parentKey(task);
-    if (parentId && included.has(parentId) && listKey(tasksById.get(parentId)) === key) {
+  // Order whole sibling groups before hiding deleted or filtered tasks.
+  for (const task of boardTasks) {
+    const group = groups.get(listKey(task));
+    if (!group) continue;
+    if (included.has(task.id)) group.tasks.push(task);
+    const parentId = visibleParent(task, tasksById);
+    if (parentId) {
       if (!children.has(parentId)) children.set(parentId, []);
       children.get(parentId).push(task);
+    } else {
+      group.roots.push(task);
     }
   }
 
   const scrollLeft = board.scrollLeft;
   board.replaceChildren();
-  if (!groups.size && (inBoard || activeTasks.length || !deletedLists.size)) {
-    board.append(element('p', 'empty', activeTasks.length ? 'No matching tasks' : 'No tasks yet'));
+  if (!groups.size && (inBoard || tasksById.size || !deletedLists.size)) {
+    board.append(element('p', 'empty', tasksById.size ? 'No matching tasks' : 'No tasks yet'));
   }
   const rendered = new Set();
   const renderEntry = (task, selectionControls) => {
@@ -390,7 +392,7 @@ function renderLists(activeTasks, visible, visibleDeleted, listsWithDeletedTasks
     if (!selectionControls) entry.append(renderDoneButton(task));
     const branches = element('ul', 'task-children');
     for (const child of orderedSiblings(children.get(task.id) ?? [])) {
-      if (!rendered.has(child.id)) branches.append(renderEntry(child, selectionControls));
+      if (included.has(child.id) && !rendered.has(child.id)) branches.append(renderEntry(child, selectionControls));
     }
     if (branches.childElementCount) {
       entry.classList.add('has-subtasks');
@@ -427,13 +429,8 @@ function renderLists(activeTasks, visible, visibleDeleted, listsWithDeletedTasks
       selectionControls = controls.selectionControls;
       content.append(controls.actions);
     }
-    const roots = group.tasks.filter(task => {
-      const parentId = parentKey(task);
-      const parent = tasksById.get(parentId);
-      return !parent || !included.has(parentId) || listKey(parent) !== key;
-    });
-    for (const task of orderedSiblings(roots)) {
-      if (!rendered.has(task.id)) list.append(renderEntry(task, selectionControls));
+    for (const task of orderedSiblings(group.roots)) {
+      if (included.has(task.id) && !rendered.has(task.id)) list.append(renderEntry(task, selectionControls));
     }
     for (const task of group.tasks) {
       if (!rendered.has(task.id)) list.append(renderEntry(task, selectionControls));
@@ -938,7 +935,6 @@ function revealImportedTasks(imported) {
       collapsedLists.delete(key);
     }
   }
-  if (imported.some(task => task.google) || customLists.size) view = 'lists';
 }
 
 function importSaveStatus() {
@@ -1085,7 +1081,7 @@ function applyWorkspace(data, resetView = true, revealTasks = false) {
     collapsedLists.clear();
     openTrashLists.clear();
     for (const key of listNames().keys()) collapsedLists.add(key);
-    view = customLists.size || tasks.some(task => task.google) ? 'lists' : 'board';
+    view = 'board';
   }
   if (revealTasks) revealImportedTasks(tasks);
   render();
@@ -1289,14 +1285,13 @@ document.querySelector('#new-list-form').addEventListener('submit', event => {
     customLists = next;
     search.value = '';
     priorityFilter.value = '';
-    view = 'lists';
   }
   saveCloud();
   newListDialog.close();
   showNotice(renaming ? 'List renamed.' : 'List created.', true);
   render();
   const list = board.querySelector('[data-list="' + CSS.escape(JSON.stringify(key)) + '"]');
-  (list?.querySelector(renaming ? '.list-name' : '.list-toggle') ?? search).focus();
+  (list?.querySelector(renaming ? '.list-name' : '.list-toggle, .list-new-task') ?? search).focus();
 });
 
 document.querySelector('#close-editor').addEventListener('click', () => dialog.close());
