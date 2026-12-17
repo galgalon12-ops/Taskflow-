@@ -936,7 +936,6 @@ function revealImportedTasks(imported) {
     const key = listKey(task);
     if (!deletedLists.has(key)) {
       collapsedLists.delete(key);
-      if (task.deleted) openTrashLists.add(key);
     }
   }
   if (imported.some(task => task.google) || customLists.size) view = 'lists';
@@ -1360,7 +1359,6 @@ function renderDoneButton(task) {
   done.setAttribute('aria-label', 'Done ' + task.title);
   done.addEventListener('click', () => {
     const key = listKey(task);
-    openTrashLists.add(key);
     updateTasks(tasks.map(item => item.id === task.id ?
       { ...item, statusBeforeCompletion: item.status, status: 'done', deleted: true } : item),
     'Task moved to Deleted tasks.');
